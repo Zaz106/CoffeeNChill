@@ -1,0 +1,265 @@
+{
+  "info": {
+    "name": "CoffeeNChill API - Part 1",
+    "description": "Postman collection for the CoffeeNChill Part 1 Menu Items and Staff Documents Azure Functions API.\n\nHow to use:\n1. 'baseUrl' collection variable is already set to http://localhost:7071.\n2. Run '01 - Menu Items > Create Menu Item' a few times, editing the body each time (different category/sku/name/price), to seed items before demoing Get All / Get By Category.\n3. Every {{category}}/{{sku}}/{{fileName}} value is a collection variable - edit it directly in the URL bar (click the token) or in the collection's Variables tab, then hit Send again.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:7071" },
+    { "key": "category", "value": "Coffee" },
+    { "key": "sku", "value": "C001" },
+    { "key": "fileName", "value": "sample-recipe.pdf" }
+  ],
+  "item": [
+    {
+      "name": "01 - Menu Items",
+      "item": [
+        {
+          "name": "Create Menu Item",
+          "description": "Creates ONE menu item using the body below. To seed multiple items for the 'Get All' / 'Get By Category' demo, edit the category/sku/name/price values in the body and click Send again - do this a few times (e.g. category=Coffee, category=Cold Drinks, category=Pastries) before recording. There is no separate request per item; this same request is reused.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 201\", function () { pm.response.to.have.status(201); });"
+            ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"{{category}}\",\n  \"sku\": \"{{sku}}\",\n  \"name\": \"Cappuccino\",\n  \"description\": \"Espresso with steamed milk\",\n  \"price\": 45.00,\n  \"isAvailable\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu"]
+            }
+          }
+        },
+        {
+          "name": "Get All Menu Items",
+          "description": "Returns every menu item across every category. Run this after seeding a few items with 'Create Menu Item' to see them all in one list.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu"]
+            }
+          }
+        },
+        {
+          "name": "Get Menu Items By Category",
+          "description": "Filters menu items by category. The category comes from the {{category}} collection variable - to filter a different category, click the {{category}} token in the URL bar and edit it (or edit it in the collection's Variables tab), then Send.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/category/{{category}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu", "category", "{{category}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Menu Item",
+          "description": "Returns a single menu item identified by category + sku, both taken from the {{category}}/{{sku}} collection variables. Edit those variables (URL bar or Variables tab) to look up a different item.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/items/{{category}}/{{sku}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu", "items", "{{category}}", "{{sku}}"]
+            }
+          }
+        },
+        {
+          "name": "Update Menu Item",
+          "description": "Updates the item identified by {{category}}/{{sku}}. Edit the body to change name/description/price/availability.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Cappuccino Premium\",\n  \"description\": \"Espresso with steamed milk and premium foam\",\n  \"price\": 55.50,\n  \"isAvailable\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/items/{{category}}/{{sku}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu", "items", "{{category}}", "{{sku}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Menu Item",
+          "description": "Deletes the item identified by {{category}}/{{sku}}. Run once per item you created, changing the variables between runs, to clean up before/after a demo.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 204\", function () { pm.response.to.have.status(204); });"
+            ] } }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/items/{{category}}/{{sku}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu", "items", "{{category}}", "{{sku}}"]
+            }
+          }
+        },
+        {
+          "name": "Get Menu Item - Not Found",
+          "description": "Negative test - looks up a category/sku combination that doesn't exist, expects 404.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 404\", function () { pm.response.to.have.status(404); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/items/DoesNotExist/NOPE-001",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu", "items", "DoesNotExist", "NOPE-001"]
+            }
+          }
+        },
+        {
+          "name": "Create Menu Item - Invalid Price",
+          "description": "Negative test - price is negative, expects 400.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 400\", function () { pm.response.to.have.status(400); });"
+            ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"{{category}}\",\n  \"sku\": \"BAD-001\",\n  \"name\": \"Invalid Item\",\n  \"description\": \"Negative price test\",\n  \"price\": -5.00,\n  \"isAvailable\": true\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "menu"]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "02 - Staff Documents",
+      "item": [
+        {
+          "name": "Upload Staff Document",
+          "description": "If your Postman client throws 'EISDIR: illegal operation on a directory, read' when you try to attach a file here, that's a known bug in some Postman Desktop builds' file picker - it is not something wrong with this API or collection. Skip Postman for this one request and run this in a terminal instead (from the repo root; on Windows use curl.exe, not bare curl, since PowerShell aliases curl to Invoke-WebRequest which does not support -X/-F):\n\n`curl.exe -X POST -F \"file=@docs/sample-files/sample-recipe.pdf;type=application/pdf\" {{baseUrl}}/api/documents/upload`\n\nThat proves the upload endpoint works and gives you the same JSON response you'd get from Postman. If you still want to try the Postman GUI: open the Body tab, click Select Files on the 'file' row, pick docs/sample-files/sample-recipe.pdf, then Send. Either way, copy the returned file name into the {{fileName}} collection variable so Download/Delete below can find it.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "POST",
+            "body": {
+              "mode": "formdata",
+              "formdata": [{ "key": "file", "type": "file", "src": null }]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/upload",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "documents", "upload"]
+            }
+          }
+        },
+        {
+          "name": "List Staff Documents",
+          "description": "Returns every uploaded document's metadata (name, extension, content type, size, upload date).",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/documents",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "documents"]
+            }
+          }
+        },
+        {
+          "name": "Download Staff Document",
+          "description": "Downloads the file named in the {{fileName}} collection variable (must match a file you uploaded). After Send, use Postman's 'Save Response > Save to a file' to save it and prove the content downloaded correctly.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 200\", function () { pm.response.to.have.status(200); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/download/{{fileName}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "documents", "download", "{{fileName}}"]
+            }
+          }
+        },
+        {
+          "name": "Delete Staff Document",
+          "description": "Deletes the file named in the {{fileName}} collection variable.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 204\", function () { pm.response.to.have.status(204); });"
+            ] } }
+          ],
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{fileName}}",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "documents", "{{fileName}}"]
+            }
+          }
+        },
+        {
+          "name": "Download Document - Not Found",
+          "description": "Negative test - downloads a file name that was never uploaded, expects 404.",
+          "event": [
+            { "listen": "test", "script": { "type": "text/javascript", "exec": [
+              "pm.test(\"Status is 404\", function () { pm.response.to.have.status(404); });"
+            ] } }
+          ],
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/download/does-not-exist.pdf",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "documents", "download", "does-not-exist.pdf"]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

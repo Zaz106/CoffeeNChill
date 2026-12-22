@@ -1,0 +1,2432 @@
+{
+  "info": {
+    "name": "CoffeeNChill API Gateway - Part 3",
+    "description": "Part 3 collection for the CoffeeNChill API gateway (JWT + role-based access).\n\n1. Import this file and an environment (CoffeeNChill - Local or CoffeeNChill - VPS), then select it.\n2. For the VPS environment set the current value of `adminPassword`.\n3. Run all folders in order with Collection Runner (folder 01 captures the tokens, folder 06 needs delay 0).\n\nCollection-level auth is `Bearer {{token}}` (the Staff token captured in folder 01). Public and negative-test requests override it.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:5000"
+    },
+    {
+      "key": "adminEmail",
+      "value": "admin@coffeenchill.ac.za"
+    },
+    {
+      "key": "adminPassword",
+      "value": "Admin@12345"
+    },
+    {
+      "key": "menuCategory",
+      "value": "Hot Drinks"
+    },
+    {
+      "key": "fileName",
+      "value": "sample-recipe.pdf"
+    },
+    {
+      "key": "runId",
+      "value": ""
+    },
+    {
+      "key": "token",
+      "value": ""
+    },
+    {
+      "key": "adminToken",
+      "value": ""
+    },
+    {
+      "key": "staffToken",
+      "value": ""
+    },
+    {
+      "key": "customerToken",
+      "value": ""
+    },
+    {
+      "key": "menuSku",
+      "value": ""
+    },
+    {
+      "key": "publicOrderId",
+      "value": ""
+    },
+    {
+      "key": "progressOrderId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "00 - Health and Docs",
+      "description": "Public checks that the gateway, Users table and Functions host are up and that Swagger is published.",
+      "item": [
+        {
+          "name": "Health check",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "health"
+              ]
+            },
+            "description": "Anonymous. Reports the Users table and the Functions host.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test(\"Overall status Healthy\", () => pm.expect(pm.response.json().status).to.eql(\"Healthy\"));",
+                  "pm.test(\"Both dependencies reported\", () => { const c = pm.response.json().checks.map(x => x.name); pm.expect(c).to.include.members([\"users-table\",\"functions\"]); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Swagger document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/swagger/v1/swagger.json",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "swagger",
+                "v1",
+                "swagger.json"
+              ]
+            },
+            "description": "The OpenAPI document that powers the Swagger UI at /swagger.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const doc = pm.response.json();",
+                  "pm.test(\"Gateway title and version\", () => { pm.expect(doc.info.title).to.eql(\"CoffeeNChill API Gateway\"); pm.expect(doc.info.version).to.eql(\"v3.0\"); });",
+                  "pm.test(\"Auth, menu, documents and orders are documented\", () => pm.expect(Object.keys(doc.paths)).to.include.members([\"/api/auth/login\",\"/api/auth/register\",\"/api/menu\",\"/api/documents\",\"/api/orders/queue\"]));",
+                  "pm.test(\"Bearer security scheme is defined\", () => pm.expect(doc.components.securitySchemes.Bearer.scheme).to.eql(\"bearer\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "01 - Auth (register, login, JWT)",
+      "description": "Registers users in the Users table, logs in and captures the Admin, Staff and Customer tokens used by later folders.",
+      "item": [
+        {
+          "name": "Login as seeded Admin",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Uses the seeded Admin account (adminEmail / adminPassword). Stores adminToken. Starts a fresh runId so every run uses unique emails.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{adminEmail}}\",\n  \"password\": \"{{adminPassword}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"runId\", String(Date.now()));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const dec = (t) => JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Bearer token returned\", () => { pm.expect(body.tokenType).to.eql(\"Bearer\"); pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty; });",
+                  "pm.test(\"Response role is Admin\", () => pm.expect(body.role).to.eql(\"Admin\"));",
+                  "const claims = dec(body.accessToken);",
+                  "pm.test(\"JWT carries role claim Admin\", () => pm.expect(claims[\"http://schemas.microsoft.com/ws/2008/06/identity/claims/role\"]).to.eql(\"Admin\"));",
+                  "pm.test(\"JWT carries name and email claims\", () => { pm.expect(claims[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name\"]).to.be.a(\"string\").and.not.empty; pm.expect(claims[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"]).to.eql(body.email); });",
+                  "pm.test(\"JWT expires in the future\", () => pm.expect(claims.exp * 1000).to.be.above(Date.now()));",
+                  "pm.collectionVariables.set(\"adminToken\", body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register Customer (anonymous)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Public sign-up. Always creates a Customer. The response never contains the password or its hash.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer{{runId}}@campus.ac.za\",\n  \"password\": \"Password1\",\n  \"fullName\": \"Sam Student\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Created as Customer\", () => { pm.expect(b.role).to.eql(\"Customer\"); pm.expect(b.email).to.eql(pm.variables.replaceIn(\"customer{{runId}}@campus.ac.za\")); });",
+                  "pm.test(\"No password or hash in the response\", () => { const t = pm.response.text().toLowerCase(); pm.expect(t).to.not.include(\"password\"); pm.expect(t).to.not.include(\"hash\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register duplicate email (expected 409)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer{{runId}}@campus.ac.za\",\n  \"password\": \"Password1\",\n  \"fullName\": \"Sam Student\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(409); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register invalid body (expected 400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Bad email, short password and no name: validation errors per field.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"not-an-email\",\n  \"password\": \"short\",\n  \"fullName\": \"\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Validation errors listed per field\", () => { const e = pm.response.json().errors; pm.expect(e).to.have.property(\"Email\"); pm.expect(e).to.have.property(\"Password\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register Staff anonymously (expected 403)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Self-service sign-up may not create privileged accounts.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"sneaky{{runId}}@campus.ac.za\",\n  \"password\": \"Password1\",\n  \"fullName\": \"Sneaky Student\",\n  \"role\": \"Staff\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(403); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Register Staff using Admin token",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/register",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "register"
+              ]
+            },
+            "description": "Only an Admin token may create Staff or Admin accounts.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{adminToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"staff{{runId}}@coffeenchill.ac.za\",\n  \"password\": \"Barista#2026\",\n  \"fullName\": \"Thandi Barista\",\n  \"role\": \"Staff\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Created as Staff\", () => pm.expect(pm.response.json().role).to.eql(\"Staff\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login with wrong password (expected 401)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer{{runId}}@campus.ac.za\",\n  \"password\": \"WrongPass9\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(401); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));",
+                  "pm.test(\"Generic message (no account enumeration)\", () => pm.expect(pm.response.json().detail).to.eql(\"Invalid email or password.\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as Customer",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"customer{{runId}}@campus.ac.za\",\n  \"password\": \"Password1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const dec = (t) => JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Bearer token returned\", () => { pm.expect(body.tokenType).to.eql(\"Bearer\"); pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty; });",
+                  "pm.test(\"Response role is Customer\", () => pm.expect(body.role).to.eql(\"Customer\"));",
+                  "const claims = dec(body.accessToken);",
+                  "pm.test(\"JWT carries role claim Customer\", () => pm.expect(claims[\"http://schemas.microsoft.com/ws/2008/06/identity/claims/role\"]).to.eql(\"Customer\"));",
+                  "pm.test(\"JWT carries name and email claims\", () => { pm.expect(claims[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name\"]).to.be.a(\"string\").and.not.empty; pm.expect(claims[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"]).to.eql(body.email); });",
+                  "pm.test(\"JWT expires in the future\", () => pm.expect(claims.exp * 1000).to.be.above(Date.now()));",
+                  "pm.collectionVariables.set(\"customerToken\", body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Login as Staff",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/login",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "login"
+              ]
+            },
+            "description": "Stores staffToken and also sets {{token}}, the collection-level Bearer token used by the staff folders.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"staff{{runId}}@coffeenchill.ac.za\",\n  \"password\": \"Barista#2026\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const dec = (t) => JSON.parse(atob(t.split('.')[1].replace(/-/g,'+').replace(/_/g,'/')));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Bearer token returned\", () => { pm.expect(body.tokenType).to.eql(\"Bearer\"); pm.expect(body.accessToken).to.be.a(\"string\").and.not.empty; });",
+                  "pm.test(\"Response role is Staff\", () => pm.expect(body.role).to.eql(\"Staff\"));",
+                  "const claims = dec(body.accessToken);",
+                  "pm.test(\"JWT carries role claim Staff\", () => pm.expect(claims[\"http://schemas.microsoft.com/ws/2008/06/identity/claims/role\"]).to.eql(\"Staff\"));",
+                  "pm.test(\"JWT carries name and email claims\", () => { pm.expect(claims[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name\"]).to.be.a(\"string\").and.not.empty; pm.expect(claims[\"http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress\"]).to.eql(body.email); });",
+                  "pm.test(\"JWT expires in the future\", () => pm.expect(claims.exp * 1000).to.be.above(Date.now()));",
+                  "pm.collectionVariables.set(\"staffToken\", body.accessToken);",
+                  "pm.collectionVariables.set(\"token\", body.accessToken);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Who am I (Bearer {{token}})",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/auth/me",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "auth",
+                "me"
+              ]
+            },
+            "description": "Uses the collection-level Bearer {{token}} (the Staff token)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Claims match the Staff login\", () => { pm.expect(b.role).to.eql(\"Staff\"); pm.expect(b.email).to.eql(pm.variables.replaceIn(\"staff{{runId}}@coffeenchill.ac.za\")); pm.expect(b.name).to.eql(\"Thandi Barista\"); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "02 - Public Access (no login)",
+      "description": "What a student can do without logging in: view the menu, place an order and track it.",
+      "item": [
+        {
+          "name": "View full menu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "pm.test(\"Returns an array\", () => pm.expect(pm.response.json()).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "View menu by category",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/category/Hot%20Drinks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "category",
+                "Hot%20Drinks"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Only the requested category is returned\", () => pm.response.json().forEach(i => pm.expect(i.category).to.eql(\"Hot Drinks\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Place order (anonymous)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "queue"
+              ]
+            },
+            "description": "Public. Returns 202 immediately; a queue-triggered function creates the order and advances it through Received, Preparing, Ready and Collected.",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"CustomerName\": \"Jane Smith\",\n  \"SelectedItemSKUs\": [\n    \"COF-001\",\n    \"PAS-104\"\n  ],\n  \"TotalPrice\": 65\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"Queued with id and status URL\", () => { pm.expect(b.orderId).to.match(/^ORD-/); pm.expect(b.status).to.eql(\"Queued\"); pm.expect(b.statusUrl).to.include(b.orderId); });",
+                  "pm.test(\"Location header points at the status URL\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(b.orderId));",
+                  "pm.collectionVariables.set(\"publicOrderId\", b.orderId);",
+                  "pm.collectionVariables.unset(\"pollStart_publicOrderId\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Place order with invalid body (expected 400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "queue"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"CustomerName\": \"\",\n  \"SelectedItemSKUs\": [],\n  \"TotalPrice\": -5\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Field errors reported\", () => { const e = pm.response.json().errors; pm.expect(e).to.have.property(\"CustomerName\"); pm.expect(e).to.have.property(\"TotalPrice\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Track order (waits until processed)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{publicOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{publicOrderId}}"
+              ]
+            },
+            "description": "Public. Polls (404 while the queue message is still waiting) until the order record exists.",
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lookup is processing (404) or found (200)\", () => pm.expect([200, 404]).to.include(pm.response.code));",
+                  "const key = \"pollStart_publicOrderId\";",
+                  "let start = Number(pm.collectionVariables.get(key)); if (!start) { start = Date.now(); pm.collectionVariables.set(key, start); }",
+                  "if (pm.response.code === 404) {",
+                  "  if (Date.now() - start < 120000) { setTimeout(() => pm.execution.setNextRequest(pm.info.requestName), 1000); }",
+                  "  else { pm.collectionVariables.unset(key); pm.test(\"Order processed before timeout\", () => { throw new Error(\"Order was not processed within two minutes\"); }); pm.execution.setNextRequest(null); }",
+                  "} else if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  const o = pm.response.json();",
+                  "  pm.test(\"Order fields present\", () => { pm.expect(o.orderId).to.eql(pm.collectionVariables.get(\"publicOrderId\")); pm.expect(o.customerName).to.be.a(\"string\"); pm.expect(o.selectedItemSKUs).to.be.an(\"array\").that.is.not.empty; pm.expect(o.receivedAt).to.be.a(\"string\"); });",
+                  "} else { pm.execution.setNextRequest(null); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Track unknown order (expected 404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/ORD-DOES-NOT-EXIST",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "ORD-DOES-NOT-EXIST"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(404); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "03 - Access Denied (401 and 403)",
+      "description": "Proves role-based access control: no token = 401, wrong role = 403, forged token = 401.",
+      "item": [
+        {
+          "name": "Create menu item, no token (expected 401)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Hot Drinks\",\n  \"sku\": \"DENY-001\",\n  \"name\": \"Should not exist\",\n  \"description\": \"Access test\",\n  \"price\": 10,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(401); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create menu item as Customer (expected 403)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Hot Drinks\",\n  \"sku\": \"DENY-001\",\n  \"name\": \"Should not exist\",\n  \"description\": \"Access test\",\n  \"price\": 10,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(403); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete menu item, no token (expected 401)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/Hot%20Drinks/DENY-001",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "Hot%20Drinks",
+                "DENY-001"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List documents, no token (expected 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(401); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List documents as Customer (expected 403)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(403); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update order status, no token (expected 401)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{publicOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{publicOrderId}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Preparing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update order status as Customer (expected 403)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{publicOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{publicOrderId}}"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{customerToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Preparing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Tampered token (expected 401)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "description": "A valid Staff token with its signature altered must be rejected.",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tamperedToken}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"Hot Drinks\",\n  \"sku\": \"DENY-001\",\n  \"name\": \"Should not exist\",\n  \"description\": \"Access test\",\n  \"price\": 10,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const t = pm.collectionVariables.get(\"staffToken\") || \"\";",
+                  "const flip = t.slice(-3, -2) === \"A\" ? \"B\" : \"A\";",
+                  "pm.variables.set(\"tamperedToken\", t.slice(0, -3) + flip + t.slice(-2));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(401); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Malformed token (expected 401)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "not.a.jwt",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "04 - Menu Management (Staff)",
+      "description": "Full CRUD on the menu with the Staff token ({{token}}). Run in order.",
+      "item": [
+        {
+          "name": "Create menu item",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "description": "Needs the Staff token (Bearer {{token}}). The SKU is unique per run.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"{{menuCategory}}\",\n  \"sku\": \"{{menuSku}}\",\n  \"name\": \"Postman Latte\",\n  \"description\": \"Created by the Postman suite\",\n  \"price\": 35.5,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"menuSku\", \"PM-\" + Date.now());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const b = pm.response.json();",
+                  "pm.test(\"DTO uses category/sku (not storage keys)\", () => { pm.expect(b.category).to.eql(\"Hot Drinks\"); pm.expect(b.sku).to.eql(pm.collectionVariables.get(\"menuSku\")); pm.expect(b.price).to.eql(35.5); pm.expect(b).to.not.have.property(\"partitionKey\"); });",
+                  "pm.test(\"Location header present\", () => pm.expect(pm.response.headers.get(\"Location\")).to.include(b.sku));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create duplicate (expected 409)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"{{menuCategory}}\",\n  \"sku\": \"{{menuSku}}\",\n  \"name\": \"Duplicate\",\n  \"description\": \"\",\n  \"price\": 10,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(409); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create with negative price (expected 400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"{{menuCategory}}\",\n  \"sku\": \"BAD-001\",\n  \"name\": \"Bad price\",\n  \"description\": \"\",\n  \"price\": -5,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Price error reported\", () => pm.expect(pm.response.json().errors).to.have.property(\"Price\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create with invalid SKU (expected 400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"category\": \"{{menuCategory}}\",\n  \"sku\": \"bad sku!\",\n  \"name\": \"Bad sku\",\n  \"description\": \"\",\n  \"price\": 5,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Sku error reported\", () => pm.expect(pm.response.json().errors).to.have.property(\"Sku\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get menu item",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/{{menuCategory}}/{{menuSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "{{menuCategory}}",
+                "{{menuSku}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Item returned\", () => pm.expect(pm.response.json().sku).to.eql(pm.collectionVariables.get(\"menuSku\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update price and availability",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/{{menuCategory}}/{{menuSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "{{menuCategory}}",
+                "{{menuSku}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Postman Latte (updated)\",\n  \"description\": \"Updated by the Postman suite\",\n  \"price\": 40,\n  \"isAvailable\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"New values returned\", () => { const b = pm.response.json(); pm.expect(b.price).to.eql(40); pm.expect(b.isAvailable).to.eql(false); pm.expect(b.name).to.include(\"updated\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update missing item (expected 404)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/{{menuCategory}}/NOPE-000",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "{{menuCategory}}",
+                "NOPE-000"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ghost\",\n  \"description\": \"\",\n  \"price\": 1,\n  \"isAvailable\": true\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(404); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List by category contains the item",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/category/{{menuCategory}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "category",
+                "{{menuCategory}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Updated item is listed\", () => { const i = pm.response.json().find(x => x.sku === pm.collectionVariables.get(\"menuSku\")); pm.expect(i, \"item in category\").to.exist; pm.expect(i.price).to.eql(40); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List all contains the item",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Item is in the full menu\", () => pm.expect(pm.response.json().some(x => x.sku === pm.collectionVariables.get(\"menuSku\"))).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete menu item",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/{{menuCategory}}/{{menuSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "{{menuCategory}}",
+                "{{menuSku}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Get deleted item (expected 404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/{{menuCategory}}/{{menuSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "{{menuCategory}}",
+                "{{menuSku}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(404); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete again (expected 404)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/menu/{{menuCategory}}/{{menuSku}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "menu",
+                "{{menuCategory}}",
+                "{{menuSku}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "05 - Staff Documents (Staff)",
+      "description": "Upload, list, download and delete operational files with the Staff token. Attach docs/sample-files/sample-recipe.pdf to the upload field named file if Postman shows a warning.",
+      "item": [
+        {
+          "name": "Upload staff document",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "upload"
+              ]
+            },
+            "description": "Body > form-data: key `file`, type File. Re-select docs/sample-files/sample-recipe.pdf if the attachment shows a warning. Leave the multipart Content-Type header to Postman.",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "docs/sample-files/sample-recipe.pdf",
+                  "contentType": "application/pdf"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Responds in under 5 s\", () => pm.expect(pm.response.responseTime).to.be.below(5000));",
+                  "const d = pm.response.json();",
+                  "pm.test(\"Metadata returned\", () => { pm.expect(d.fileName).to.eql(pm.collectionVariables.get(\"fileName\")); pm.expect(d.contentType).to.eql(\"application/pdf\"); pm.expect(d.fileSize).to.be.above(0); pm.expect(d.containerName).to.eql(\"staff-docs\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload without a file (expected 400)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "note",
+                  "value": "no file here",
+                  "type": "text"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Upload with a JSON body (expected 415)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/upload",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "upload"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"file\": \"not a multipart upload\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 415\", () => pm.response.to.have.status(415));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List staff documents",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Uploaded file listed with name, size and date\", () => { const f = pm.response.json().find(x => x.fileName === pm.collectionVariables.get(\"fileName\")); pm.expect(f, \"file in list\").to.exist; pm.expect(f.fileSize).to.be.above(0); pm.expect(f.uploadedOn).to.be.a(\"string\"); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Download staff document",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/download/{{fileName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "download",
+                "{{fileName}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Streams a PDF\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/pdf\"));",
+                  "pm.test(\"Has content\", () => pm.expect(pm.response.stream.length).to.be.above(0));",
+                  "pm.test(\"Looks like a PDF\", () => pm.expect(pm.response.text().startsWith(\"%PDF\")).to.be.true);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Download missing document (expected 404)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/download/does-not-exist.pdf",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "download",
+                "does-not-exist.pdf"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(404); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete staff document",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{fileName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{fileName}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 204\", () => pm.response.to.have.status(204));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete again (expected 404)",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/documents/{{fileName}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "documents",
+                "{{fileName}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "06 - Order Status (Staff, run together)",
+      "description": "Staff advance a fresh order through its lifecycle. Run the whole folder in Collection Runner with delay 0, starting at the submission request (the background worker also advances orders every ~10 s, so a 409 on 'Advance' means the worker got there first: just run the folder again).",
+      "item": [
+        {
+          "name": "Submit fixture order",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/queue",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "queue"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"CustomerName\": \"Jane Smith\",\n  \"SelectedItemSKUs\": [\n    \"COF-001\",\n    \"PAS-104\"\n  ],\n  \"TotalPrice\": 65\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 202\", () => pm.response.to.have.status(202));",
+                  "pm.collectionVariables.set(\"progressOrderId\", pm.response.json().orderId);",
+                  "pm.collectionVariables.unset(\"pollStart_progressOrderId\");"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Wait for Received",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Lookup is processing (404) or found (200)\", () => pm.expect([200, 404]).to.include(pm.response.code));",
+                  "const key = \"pollStart_progressOrderId\";",
+                  "let start = Number(pm.collectionVariables.get(key)); if (!start) { start = Date.now(); pm.collectionVariables.set(key, start); }",
+                  "if (pm.response.code === 404) {",
+                  "  if (Date.now() - start < 120000) { setTimeout(() => pm.execution.setNextRequest(pm.info.requestName), 1000); }",
+                  "  else { pm.collectionVariables.unset(key); pm.test(\"Order processed before timeout\", () => { throw new Error(\"Order was not processed within two minutes\"); }); pm.execution.setNextRequest(null); }",
+                  "} else if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.unset(key);",
+                  "  const o = pm.response.json();",
+                  "  pm.test(\"Order fields present\", () => { pm.expect(o.orderId).to.eql(pm.collectionVariables.get(\"progressOrderId\")); pm.expect(o.customerName).to.be.a(\"string\"); pm.expect(o.selectedItemSKUs).to.be.an(\"array\").that.is.not.empty; pm.expect(o.receivedAt).to.be.a(\"string\"); });",
+                  "  pm.test(\"Order is Received\", () => pm.expect(o.status, \"Order already advanced. Run the folder from its first request.\").to.eql(\"Received\"));",
+                  "  if (o.status !== \"Received\") { pm.execution.setNextRequest(null); }",
+                  "} else { pm.execution.setNextRequest(null); }"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject skipped stage (expected 409)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Ready\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(409); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Advance to Preparing",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Preparing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Persisted Preparing\", () => pm.expect(pm.response.json().status).to.eql(\"Preparing\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject repeated Preparing (expected 409)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Preparing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Advance to Ready",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Ready\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Persisted Ready\", () => pm.expect(pm.response.json().status).to.eql(\"Ready\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Advance to Collected",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Collected\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Persisted Collected\", () => pm.expect(pm.response.json().status).to.eql(\"Collected\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject update after Collected (expected 409)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Received\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reject invalid status value (expected 400)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Teleported\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Update unknown order (expected 404)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/ORD-DOES-NOT-EXIST",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "ORD-DOES-NOT-EXIST"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"Preparing\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Body is RFC 7807 problem details\", () => { const b = pm.response.json(); pm.expect(b.status).to.eql(404); pm.expect(b.title).to.be.a(\"string\"); });",
+                  "pm.test(\"Content-Type is application/problem+json\", () => pm.expect(pm.response.headers.get(\"Content-Type\")).to.include(\"application/problem+json\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Final status shows every timestamp",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/orders/status/{{progressOrderId}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "orders",
+                "status",
+                "{{progressOrderId}}"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Collected with all four stage times\", () => { const o = pm.response.json(); pm.expect(o.status).to.eql(\"Collected\"); [\"receivedAt\",\"preparingAt\",\"readyAt\",\"collectedAt\"].forEach(k => pm.expect(o[k], k).to.be.a(\"string\")); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

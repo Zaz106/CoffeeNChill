@@ -1,0 +1,132 @@
+name: CI/CD - Build, Test, Push, Deploy
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+# One deployment at a time; never cancel a deploy half-way.
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+env:
+  DOCKERHUB_NAMESPACE: zazzzz
+  IMAGE_TAG: v3.0
+
+jobs:
+  build-test:
+    name: Build and unit test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore CoffeeNChill.sln
+
+      - name: Build
+        run: dotnet build CoffeeNChill.sln -c Release --no-restore
+
+      - name: Unit and integration tests
+        run: dotnet test CoffeeNChill.sln -c Release --no-build --logger "trx;LogFileName=results.trx" --results-directory TestResults
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: TestResults/*.trx
+
+  # Publishing and deploying need secrets, so they only run when started by hand.
+  docker:
+    name: Build and push Docker Hub images
+    needs: build-test
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Build and push Functions image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/CoffeeNChill.Functions
+          push: true
+          tags: |
+            ${{ env.DOCKERHUB_NAMESPACE }}/coffeenchill-functions:${{ env.IMAGE_TAG }}
+            ${{ env.DOCKERHUB_NAMESPACE }}/coffeenchill-functions:${{ env.IMAGE_TAG }}.${{ github.run_number }}
+          cache-from: type=gha,scope=functions
+          cache-to: type=gha,scope=functions,mode=max
+
+      - name: Build and push Gateway image
+        uses: docker/build-push-action@v6
+        with:
+          context: src/CoffeeNChill.Gateway
+          push: true
+          tags: |
+            ${{ env.DOCKERHUB_NAMESPACE }}/coffeenchill-gateway:${{ env.IMAGE_TAG }}
+            ${{ env.DOCKERHUB_NAMESPACE }}/coffeenchill-gateway:${{ env.IMAGE_TAG }}.${{ github.run_number }}
+          cache-from: type=gha,scope=gateway
+          cache-to: type=gha,scope=gateway,mode=max
+
+      - name: Mirror the official Azurite image
+        run: |
+          docker pull mcr.microsoft.com/azure-storage/azurite:3.35.0
+          docker tag mcr.microsoft.com/azure-storage/azurite:3.35.0 ${{ env.DOCKERHUB_NAMESPACE }}/coffeenchill-azurite:${{ env.IMAGE_TAG }}
+          docker push ${{ env.DOCKERHUB_NAMESPACE }}/coffeenchill-azurite:${{ env.IMAGE_TAG }}
+
+  deploy:
+    name: Deploy to the VPS
+    needs: docker
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Copy docker-compose.yml to the VPS
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          source: docker-compose.yml
+          target: /home/${{ secrets.VPS_USER }}/coffeenchill
+
+      - name: Pull images and restart the stack
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          script: |
+            set -e
+            cd ~/coffeenchill
+            docker compose pull
+            docker compose up -d --remove-orphans
+            docker image prune -f
+            docker compose ps
+
+      - name: Smoke test /health
+        run: |
+          for i in $(seq 1 12); do
+            if curl -fsS "http://${{ secrets.VPS_HOST }}:5000/health"; then echo; echo "Deployment healthy"; exit 0; fi
+            echo "Waiting for the gateway ($i/12)..."; sleep 5
+          done
+          echo "Gateway did not become healthy"; exit 1

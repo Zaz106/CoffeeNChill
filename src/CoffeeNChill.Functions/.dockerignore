@@ -1,0 +1,9 @@
+.git
+.vs
+.vscode
+**/bin
+**/obj
+artifacts
+local.settings.json
+.env
+docs/PART2_COMMIT_PLAN.md

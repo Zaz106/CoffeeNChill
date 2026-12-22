@@ -1,0 +1,82 @@
+name: coffeenchill
+
+# Same public emulator account/key as Part 2 (not a real Azure secret).
+x-storage: &storage "DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw==;BlobEndpoint=http://azurite:10000/devstoreaccount1;QueueEndpoint=http://azurite:10001/devstoreaccount1;TableEndpoint=http://azurite:10002/devstoreaccount1;"
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  azurite:
+    image: zazzzz/coffeenchill-azurite:v3.0
+    command: azurite --location /data --blobHost 0.0.0.0 --queueHost 0.0.0.0 --tableHost 0.0.0.0 --skipApiVersionCheck --silent
+    ports:
+      # Loopback only: reachable from the host (SSH tunnel / Storage Explorer), never from the internet.
+      - "127.0.0.1:10000:10000"
+      - "127.0.0.1:10001:10001"
+      - "127.0.0.1:10002:10002"
+    volumes:
+      - azurite-data:/data
+    networks:
+      - coffeenchill
+    healthcheck:
+      test: ["CMD", "node", "-e", "const net=require('net');Promise.all([10000,10001,10002].map(port=>new Promise((resolve,reject)=>{const s=net.connect(port,'127.0.0.1',()=>{s.end();resolve()});s.setTimeout(2000,()=>{s.destroy();reject()});s.on('error',reject)}))).then(()=>process.exit(0),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    restart: unless-stopped
+    logging: *logging
+
+  functions:
+    image: zazzzz/coffeenchill-functions:v3.0
+    ports:
+      # Loopback only: all public traffic must go through the gateway (JWT).
+      - "127.0.0.1:7071:80"
+    environment:
+      FUNCTIONS_WORKER_RUNTIME: dotnet-isolated
+      AzureWebJobsStorage: *storage
+      AzureFunctionsJobHost__logging__console__isEnabled: "true"
+    depends_on:
+      azurite:
+        condition: service_healthy
+    networks:
+      - coffeenchill
+    restart: unless-stopped
+    logging: *logging
+
+  gateway:
+    image: zazzzz/coffeenchill-gateway:v3.0
+    ports:
+      # The only public port.
+      - "${GATEWAY_PORT:-5000}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ConnectionStrings__Storage: *storage
+      Downstream__FunctionsBaseUrl: http://functions:80/
+      Jwt__Issuer: CoffeeNChill.Gateway
+      Jwt__Audience: CoffeeNChill.Clients
+      Jwt__ExpiryMinutes: "60"
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY in the .env file}
+      SeedAdmin__Email: ${SEED_ADMIN_EMAIL:?Set SEED_ADMIN_EMAIL in the .env file}
+      SeedAdmin__Password: ${SEED_ADMIN_PASSWORD:?Set SEED_ADMIN_PASSWORD in the .env file}
+      SeedAdmin__FullName: CoffeeNChill Manager
+    depends_on:
+      azurite:
+        condition: service_healthy
+      functions:
+        condition: service_started
+    networks:
+      - coffeenchill
+    restart: unless-stopped
+    logging: *logging
+
+networks:
+  coffeenchill:
+    driver: bridge
+
+volumes:
+  azurite-data:

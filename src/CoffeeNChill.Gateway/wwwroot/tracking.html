@@ -1,0 +1,315 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Track your order · CoffeeNChill</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --ink: #30251f;
+        --muted: #70645b;
+        --cream: #f5f1e9;
+        --green: #385440;
+        --line: #ded6c9;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--cream);
+        color: var(--ink);
+        font:
+          16px/1.6 system-ui,
+          sans-serif;
+      }
+      header {
+        padding: 24px 7vw;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      header strong {
+        font-size: 20px;
+        letter-spacing: -0.5px;
+      }
+      header span {
+        color: var(--muted);
+        font-size: 13px;
+      }
+      main {
+        max-width: 850px;
+        margin: 65px auto;
+        padding: 0 24px;
+      }
+      small {
+        letter-spacing: 2px;
+        font-weight: 600;
+        color: var(--green);
+      }
+      h1 {
+        font-family: Georgia, serif;
+        font-weight: 400;
+        font-size: clamp(36px, 6vw, 56px);
+        line-height: 1.15;
+        margin: 14px 0;
+      }
+      p {
+        color: var(--muted);
+      }
+      form {
+        margin: 32px 0;
+      }
+      label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+      }
+      .input-row {
+        display: flex;
+        gap: 12px;
+      }
+      input {
+        flex: 1;
+        min-width: 0;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        padding: 15px;
+        background: #fff;
+        font: inherit;
+      }
+      button {
+        background: var(--green);
+        color: white;
+        border: 0;
+        border-radius: 6px;
+        padding: 15px 24px;
+        font: inherit;
+        cursor: pointer;
+      }
+      input:focus-visible,
+      button:focus-visible {
+        outline: 3px solid #9a7139;
+        outline-offset: 3px;
+      }
+      #notice {
+        min-height: 28px;
+        margin: 16px 0;
+      }
+      #notice[data-error="true"] {
+        color: #993c2c;
+      }
+      .result {
+        border-top: 1px solid var(--line);
+        padding: 24px 0;
+      }
+      h2 {
+        font-size: 24px;
+        margin: 0;
+      }
+      .details {
+        font-size: 14px;
+        overflow-wrap: anywhere;
+      }
+      .steps {
+        list-style: none;
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        padding: 0;
+        margin: 30px 0;
+        gap: 12px;
+      }
+      .steps li {
+        border-top: 3px solid var(--line);
+        padding-top: 14px;
+        color: var(--muted);
+      }
+      .steps .done,
+      .steps .current {
+        border-color: var(--green);
+        color: var(--green);
+      }
+      .steps .current {
+        font-weight: 700;
+      }
+      .step-state {
+        display: block;
+        font-size: 12px;
+        font-weight: 400;
+      }
+      footer {
+        border-top: 1px solid var(--line);
+        padding: 20px 0;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 560px) {
+        main {
+          margin: 38px auto;
+        }
+        .input-row {
+          flex-direction: column;
+        }
+        .steps {
+          grid-template-columns: repeat(2, 1fr);
+        }
+        header span {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>CoffeeNChill</strong
+      ><span>A little pause in your campus day</span>
+    </header>
+    <main>
+      <small>YOUR CAMPUS CAFÉ</small>
+      <h1>Good things are<br />on their way.</h1>
+      <p>
+        Enter the order ID from your confirmation to see how your order is
+        coming along.
+      </p>
+      <form id="track">
+        <label for="orderId">Order ID</label>
+        <div class="input-row">
+          <input
+            id="orderId"
+            name="orderId"
+            required
+            maxlength="128"
+            placeholder="ORD-20261009-…"
+            autocomplete="off"
+            spellcheck="false"
+          /><button type="submit">Track order</button>
+        </div>
+      </form>
+      <div id="notice" role="status" aria-live="polite"></div>
+      <section class="result" id="result" hidden aria-label="Order progress">
+        <h2 id="status"></h2>
+        <p id="details" class="details"></p>
+        <ol class="steps" id="steps">
+          <li>Received<span class="step-state"></span></li>
+          <li>Preparing<span class="step-state"></span></li>
+          <li>Ready<span class="step-state"></span></li>
+          <li>Collected<span class="step-state"></span></li>
+        </ol>
+        <p id="updated" class="details"></p>
+      </section>
+      <footer>Live order updates from the CoffeeNChill kitchen.</footer>
+    </main>
+    <script>
+      const form = document.querySelector("#track"),
+        input = document.querySelector("#orderId"),
+        notice = document.querySelector("#notice"),
+        result = document.querySelector("#result");
+      const stages = ["Received", "Preparing", "Ready", "Collected"];
+      let controller,
+        timer,
+        session = 0;
+      function say(text, error = false) {
+        notice.textContent = text;
+        notice.dataset.error = String(error);
+      }
+      form.addEventListener("submit", (event) => {
+        event.preventDefault();
+        const id = input.value.trim();
+        if (!id) return;
+        const run = ++session;
+        controller?.abort();
+        clearTimeout(timer);
+        controller = new AbortController();
+        result.hidden = true;
+        say("Finding your order…");
+        const started = Date.now();
+        let firstMiss = Date.now();
+        async function poll() {
+          if (run !== session) return;
+          try {
+            const response = await fetch(
+              "/api/orders/status/" + encodeURIComponent(id),
+              { signal: controller.signal, cache: "no-store" },
+            );
+            if (run !== session) return;
+            if (response.status === 404) {
+              if (Date.now() - firstMiss < 15000) {
+                say(
+                  "Your order may still be waiting to be processed. Checking again…",
+                );
+                timer = setTimeout(poll, 2000);
+                return;
+              }
+              say(
+                "We could not find this order. Check your order ID and try again.",
+                true,
+              );
+              return;
+            }
+            if (!response.ok) {
+              say(
+                response.status === 503
+                  ? "Order updates are temporarily unavailable. Please try again."
+                  : "We could not load this order. Check the ID and try again.",
+                true,
+              );
+              return;
+            }
+            const order = await response.json();
+            if (run !== session) return;
+            const stage = stages.indexOf(order.status);
+            if (stage < 0) throw new Error("Unknown status");
+            result.hidden = false;
+            document.querySelector("#status").textContent = order.status;
+            document.querySelector("#details").textContent =
+              order.customerName + " · " + order.orderId;
+            document.querySelector("#updated").textContent =
+              "Last updated " +
+              new Date(order.lastStatusChange).toLocaleString();
+            document.querySelectorAll("#steps li").forEach((item, i) => {
+              item.className =
+                i < stage ? "done" : i === stage ? "current" : "";
+              item.querySelector("span").textContent =
+                i < stage
+                  ? "Complete"
+                  : i === stage
+                    ? "Current stage"
+                    : "Coming next";
+            });
+            if (order.status === "Collected") {
+              say("Your order has been collected. Enjoy!");
+              return;
+            }
+            if (Date.now() - started >= 300000) {
+              say(
+                "Tracking paused after five minutes. Select Track order to refresh.",
+              );
+              return;
+            }
+            say("Updates automatically every two seconds.");
+            timer = setTimeout(poll, 2000);
+          } catch (error) {
+            if (error.name !== "AbortError" && run === session)
+              say("Unable to connect. Please try again.", true);
+          }
+        }
+        poll();
+      });
+      const initial = new URLSearchParams(location.search).get("orderId");
+      if (initial) {
+        input.value = initial;
+        form.requestSubmit();
+      }
+      window.addEventListener("pagehide", () => {
+        session++;
+        controller?.abort();
+        clearTimeout(timer);
+      });
+    </script>
+  </body>
+</html>

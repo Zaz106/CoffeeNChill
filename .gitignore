@@ -1,0 +1,23 @@
+bin/
+obj/
+.vs/
+*.user
+*.suo
+local.settings.json
+.env
+.env.*
+!.env.example
+.vscode/
+docs/PART2_COMMIT_PLAN.md
+artifacts/
+TestResults/
+*.trx
+
+# Team guide is shared through the zip only, never committed
+Part3-Guide/
+
+# Azurite local emulator data
+/AzuriteConfig
+/__azurite_db_*.json
+/__blobstorage__/
+/__queuestorage__/
